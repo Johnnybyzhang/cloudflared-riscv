@@ -658,6 +658,7 @@ func tunnelFlags(shouldHide bool) []cli.Flag {
 	flags = append(flags, proxydns.ConfigureProxyDNSFlags(shouldHide)...) // removed feature, only kept to not break any script that might be setting these flags
 	flags = append(flags, []cli.Flag{
 		credentialsFileFlag,
+		featuresFlag,
 		altsrc.NewBoolFlag(&cli.BoolFlag{
 			Name:   cfdflags.IsAutoUpdated,
 			Usage:  "Signal the new process that Cloudflare Tunnel connector has been autoupdated",
@@ -771,9 +772,13 @@ func tunnelFlags(shouldHide bool) []cli.Flag {
 		}),
 		// Note TUN-3758 , we use Int because UInt is not supported with altsrc
 		altsrc.NewIntFlag(&cli.IntFlag{
-			Name:    cfdflags.Retries,
-			Value:   5,
-			Usage:   "Maximum number of retries for connection/protocol errors.",
+			Name:  cfdflags.Retries,
+			Value: 5,
+			Usage: fmt.Sprintf(
+				"Maximum number of retries for connection/protocol errors. "+
+					"Tunnel bootstrap uses this value up to %d (maximum backoff %s) and retries until it succeeds or is canceled.",
+				maxBootstrapBackoffExponent, maxBootstrapBackoffDelay,
+			),
 			EnvVars: []string{"TUNNEL_RETRIES"},
 			Hidden:  shouldHide,
 		}),
