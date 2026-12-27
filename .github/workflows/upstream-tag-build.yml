@@ -5,6 +5,9 @@ on:
     # Check for new tags every 6 hours
     - cron: '30 */6 * * *'
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/upstream-tag-build.yml']
 
 permissions:
   contents: write
@@ -29,11 +32,11 @@ jobs:
           
           echo "Latest upstream released tag: $LATEST_UPSTREAM_TAG"
           
-          # If manually triggered, always build the latest tag
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+          # Always build on manual runs and workflow changes
+          if [ "${{ github.event_name }}" != "schedule" ]; then
             echo "has-new-tags=true" >> $GITHUB_OUTPUT
             echo "tags=$LATEST_UPSTREAM_TAG" >> $GITHUB_OUTPUT
-            echo "Manual trigger: will build latest tag $LATEST_UPSTREAM_TAG"
+            echo "Unscheduled run: will build latest tag $LATEST_UPSTREAM_TAG"
           # For scheduled runs, check if a release already exists
           elif gh release view "$LATEST_UPSTREAM_TAG" >/dev/null 2>&1; then
             echo "has-new-tags=false" >> $GITHUB_OUTPUT
@@ -51,33 +54,26 @@ jobs:
     if: needs.check-tags.outputs.has-new-tags == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Check out upstream release
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Add upstream remote and fetch tag
-        run: |
-          git remote add upstream https://github.com/cloudflare/cloudflared.git || true
-          git fetch upstream --tags --force
-          TAG="${{ needs.check-tags.outputs.new-tags }}"
-          git tag "$TAG" "upstream/$TAG" || true
-          git push origin "$TAG" || true
+          repository: cloudflare/cloudflared
+          ref: refs/tags/${{ needs.check-tags.outputs.new-tags }}
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version: '1.22.x'
+          go-version-file: go.mod
 
       - name: Build for RISC-V Linux
-        run: |
-          TAG="${{ needs.check-tags.outputs.new-tags }}"
-          echo "Building for tag: $TAG"
-          GOOS=linux GOARCH=riscv64 go build -mod=vendor -o cloudflared-riscv64 ./cmd/cloudflared
+        run: GOOS=linux GOARCH=riscv64 go build -mod=readonly -o cloudflared-riscv64 ./cmd/cloudflared
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
         with:
+          target_commitish: ${{ github.sha }}
           tag_name: ${{ needs.check-tags.outputs.new-tags }}
           name: Release ${{ needs.check-tags.outputs.new-tags }}
           body: |
